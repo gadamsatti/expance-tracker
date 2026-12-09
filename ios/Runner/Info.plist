@@ -6,6 +6,10 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos of receipts to attach to transactions.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Attach receipt photos from your gallery to transactions.</string>
 	<key>CFBundleDisplayName</key>
 	<string>Expense Tracker</string>
 	<key>CFBundleExecutable</key>

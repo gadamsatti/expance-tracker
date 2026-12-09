@@ -1,159 +1,155 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-void main() => runApp(const ExpenseTrackerApp());
+import 'store.dart';
+import 'ui/accounts.dart';
+import 'ui/add_txn.dart';
+import 'ui/home.dart';
+import 'ui/more.dart';
+import 'ui/stats.dart';
+import 'ui/transactions.dart';
 
-class ExpenseTrackerApp extends StatelessWidget {
-  const ExpenseTrackerApp({super.key});
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(ExpenseTrackerApp(store: AppStore(FileStorage())));
+}
+
+class ExpenseTrackerApp extends StatefulWidget {
+  const ExpenseTrackerApp({super.key, required this.store});
+
+  final AppStore store;
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Expense Tracker',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
-      ),
-      home: const ExpenseListPage(),
-    );
+  State<ExpenseTrackerApp> createState() => _ExpenseTrackerAppState();
+}
+
+class _ExpenseTrackerAppState extends State<ExpenseTrackerApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (!widget.store.loaded) widget.store.load();
   }
-}
-
-class Expense {
-  Expense({required this.title, required this.amount, required this.date});
-
-  final String title;
-  final double amount;
-  final DateTime date;
-}
-
-class ExpenseListPage extends StatefulWidget {
-  const ExpenseListPage({super.key});
-
-  @override
-  State<ExpenseListPage> createState() => _ExpenseListPageState();
-}
-
-class _ExpenseListPageState extends State<ExpenseListPage> {
-  final List<Expense> _expenses = [];
-
-  double get _total => _expenses.fold(0, (sum, e) => sum + e.amount);
-
-  Future<void> _addExpense() async {
-    final expense = await showDialog<Expense>(
-      context: context,
-      builder: (_) => const _AddExpenseDialog(),
-    );
-    if (expense != null) {
-      setState(() => _expenses.insert(0, expense));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Expense Tracker')),
-      body: Column(
-        children: [
-          Card(
-            margin: const EdgeInsets.all(16),
-            child: ListTile(
-              title: const Text('Total spent'),
-              trailing: Text(
-                '₹${_total.toStringAsFixed(2)}',
-                key: const Key('total'),
-                style: theme.textTheme.headlineSmall,
-              ),
-            ),
-          ),
-          Expanded(
-            child: _expenses.isEmpty
-                ? const Center(child: Text('No expenses yet. Tap + to add one.'))
-                : ListView.builder(
-                    itemCount: _expenses.length,
-                    itemBuilder: (context, i) {
-                      final e = _expenses[i];
-                      return Dismissible(
-                        key: ObjectKey(e),
-                        onDismissed: (_) => setState(() => _expenses.removeAt(i)),
-                        background: Container(color: theme.colorScheme.errorContainer),
-                        child: ListTile(
-                          leading: const Icon(Icons.receipt_long),
-                          title: Text(e.title),
-                          subtitle: Text(
-                            '${e.date.day}/${e.date.month}/${e.date.year}',
-                          ),
-                          trailing: Text('₹${e.amount.toStringAsFixed(2)}'),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _addExpense,
-        tooltip: 'Add expense',
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
-}
-
-class _AddExpenseDialog extends StatefulWidget {
-  const _AddExpenseDialog();
-
-  @override
-  State<_AddExpenseDialog> createState() => _AddExpenseDialogState();
-}
-
-class _AddExpenseDialogState extends State<_AddExpenseDialog> {
-  final _title = TextEditingController();
-  final _amount = TextEditingController();
 
   @override
   void dispose() {
-    _title.dispose();
-    _amount.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  void _save() {
-    final amount = double.tryParse(_amount.text.trim());
-    if (_title.text.trim().isEmpty || amount == null || amount <= 0) return;
-    Navigator.of(context).pop(
-      Expense(title: _title.text.trim(), amount: amount, date: DateTime.now()),
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Catch up on recurring entries that fell due while the app was closed.
+    if (state == AppLifecycleState.resumed && widget.store.loaded) widget.store.processRecurring();
+  }
+
+  ThemeData _theme(Brightness b, int seed) {
+    final scheme = ColorScheme.fromSeed(seedColor: Color(seed), brightness: b);
+    return ThemeData(
+      colorScheme: scheme,
+      useMaterial3: true,
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: scheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      chipTheme: ChipThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+      snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+      }),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Add expense'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            key: const Key('titleField'),
-            controller: _title,
-            decoration: const InputDecoration(labelText: 'What for?'),
+    return StoreScope(
+      store: widget.store,
+      child: ListenableBuilder(
+        listenable: widget.store,
+        builder: (context, _) {
+          final s = widget.store.settings;
+          return MaterialApp(
+            title: 'Expense Tracker',
+            debugShowCheckedModeBanner: false,
+            theme: _theme(Brightness.light, s.seedColor),
+            darkTheme: _theme(Brightness.dark, s.seedColor),
+            themeMode: s.themeMode,
+            home: widget.store.loaded
+                ? const HomeShell()
+                : const Scaffold(body: Center(child: CircularProgressIndicator())),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _tab = 0;
+
+  void _go(int i) {
+    HapticFeedback.selectionClick();
+    setState(() => _tab = i);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      HomePage(onSeeAll: () => _go(1), onSeeAccounts: () => _go(2)),
+      const TransactionsView(),
+      const AccountsPage(),
+      const StatsPage(),
+      const MorePage(),
+    ];
+    final showFab = _tab == 0 || _tab == 1 || _tab == 3;
+    return Scaffold(
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 250),
+        transitionBuilder: (child, anim) => FadeTransition(
+          opacity: anim,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.02), end: Offset.zero).animate(anim),
+            child: child,
           ),
-          TextField(
-            key: const Key('amountField'),
-            controller: _amount,
-            decoration: const InputDecoration(labelText: 'Amount'),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          ),
+        ),
+        child: KeyedSubtree(key: ValueKey(_tab), child: pages[_tab]),
+      ),
+      floatingActionButton: AnimatedScale(
+        scale: showFab ? 1 : 0,
+        duration: const Duration(milliseconds: 200),
+        child: FloatingActionButton(
+          heroTag: 'add',
+          tooltip: 'Add transaction',
+          onPressed: showFab ? () => openAddTxn(context) : null,
+          child: const Icon(Icons.add, size: 30),
+        ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: _go,
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+          NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Activity'),
+          NavigationDestination(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              selectedIcon: Icon(Icons.account_balance_wallet),
+              label: 'Accounts'),
+          NavigationDestination(icon: Icon(Icons.pie_chart_outline), selectedIcon: Icon(Icons.pie_chart), label: 'Insights'),
+          NavigationDestination(icon: Icon(Icons.more_horiz), selectedIcon: Icon(Icons.more_horiz), label: 'More'),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Add')),
-      ],
     );
   }
 }
